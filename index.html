@@ -64,11 +64,12 @@ function area(label,name,value='',placeholder=''){return `<div class="field full
 function selectField(label,name,opts,val){return `<div class="field"><label for="f-${name}">${label}</label><select id="f-${name}" name="${name}">${opts.map(([v,t])=>`<option value="${esc(v)}" ${String(v)===String(val)?'selected':''}>${esc(t)}</option>`).join('')}</select></div>`}
 function scheduleRow(t={id:uid(),day:0,time:'16:00',duration:30}){return `<div class="schedrow" data-slot-id="${esc(t.id)}"><select class="slotday" aria-label="День недели">${days.map((d,i)=>`<option value="${i}" ${i===t.day?'selected':''}>${d}</option>`).join('')}</select><input class="slottime" type="time" required value="${esc(t.time)}" aria-label="Время"><input class="slotduration" type="number" min="5" max="240" required value="${esc(t.duration)}" aria-label="Минуты">${btn('×','removeslot','danger small','title="Удалить день"')}</div>`}
 function studentModal(id){let s=student(id)||{name:'',parent:'',age:'',type:'private',price:1200,duration:30,active:true,goals:'',notes:'',slots:[]};modalContext={kind:'student',id:id||null};let history=id?sortLessons(db.lessons.filter(l=>l.studentId===id)).reverse():[];showModal(id?'Личная карточка · '+s.name:'Новый ученик',`<form id="studentform"><div class="formgrid">${field('Имя ученика','name',s.name,'text','required maxlength="100"')}${field('Имя родителя / контакт','parent',s.parent)}${field('Дата рождения','birth',s.birth,'date',`max="${today()}"`)}<div class="field"><label>Возраст</label><div id="agevalue" style="padding:10px 0">${esc(ageText(s.birth)|| (s.age?'Ранее указано: '+s.age:'Укажите дату рождения'))}</div></div>${selectField('Категория','type',[['private','Частный ученик'],['firm','Ученик фирмы']],s.type)}${field('Стоимость занятия, ₽','price',s.price,'number','min="0" step="0.01" required')}${field('Длительность, мин','duration',s.duration,'number','min="5" max="240" required')}${selectField('Система оплаты','billing',billingModes,s.billing||'lesson')}${area('Цели и направления работы','goals',s.goals,'Например, постановка звука С')}${area('Общие заметки','notes',s.notes,'Особенности ребёнка, ссылки, важная информация')}<label class="checkline field full" style="display:flex"><input type="checkbox" name="active" ${s.active!==false?'checked':''}> Активный ученик <span class="note">(снимите галочку для архива с сохранением истории)</span></label></div><div class="sectionline">Постоянное расписание</div><p class="note">День недели · время начала · продолжительность. Новое расписание действует с выбранной даты; прошедшие занятия и записи сохраняются.</p><div id="slots">${slotsFor(s,today()).map(scheduleRow).join('')}</div>${field('Применить расписание с даты','effective',today(),'date',`required min="${today()}"`)}<p class="note">Новые занятия автоматически появятся до конца выбранной недели. Уже заполненные будущие недели обновятся.</p>${btn('+ Добавить день','addslot','outline small')}<div class="modalfooter">${id?btn('Удалить ученика','deletestudent','danger'):''}${btn('Закрыть','close','outline')}<button class="primary" type="submit">Сохранить карточку</button></div></form>${id?studentSubscriptions(s):''}${id?`<div class="sectionline">История занятий · ${history.length}</div>${history.map(l=>`<div class="historyrow" data-act="lesson" data-id="${esc(l.id)}"><div class="row spread"><b>${fmt(l.date,{day:'numeric',month:'long',year:'numeric'})} · ${esc(l.time)}</b><span class="pill ${l.status}">${statuses[l.status]}</span></div>${l.topic?`<p><b>Тема:</b> ${esc(l.topic)}</p>`:''}${l.notes?`<p><b>Прошли:</b> ${esc(l.notes)}</p>`:''}${l.homework?`<p><b>Домашнее задание:</b> ${esc(l.homework)}</p>`:''}<p>${money(l.price)} · ${l.subscriptionId?'Списано с абонемента':l.paid?'Оплачено':'Оплата не отмечена'}</p></div>`).join('')||'<div class="empty">История появится после добавления занятий.</div>'}`:''}`);}
-function lessonModal(id,date,time){if(!db.students.length){toast('Сначала добавьте ученика');studentModal();return}let old=db.lessons.find(l=>l.id===id),s=student(old?.studentId)||db.students.find(s=>s.active!==false)||db.students[0];let l=old||{studentId:s.id,date:date||focus,time:time||'16:00',duration:s.duration,price:s.price,status:'planned',paid:false,topic:'',notes:'',homework:''};modalContext={kind:'lesson',id:id||null};showModal(old?'Карточка занятия · '+nameOf(old):'Новое занятие',`<form id="lessonform"><div class="formgrid">${selectField('Ученик','studentId',db.students.map(s=>[s.id,s.name+(s.active===false?' (архив)':'')]),l.studentId)}${field('Дата','date',l.date,'date','required')}${field('Начало','time',l.time,'time','required')}${field('Длительность, мин','duration',l.duration,'number','min="5" max="240" required')}${field('Стоимость, ₽','price',l.price,'number','min="0" step="0.01" required')}${selectField('Статус','status',Object.entries(statuses),l.status)}
-    ${selectField('Система оплаты','billing',billingModes,l.billing||(old&&(old.paid||chargeable(old))?'lesson':s.billing)||'lesson')}
+function lessonModal(id,date,time){if(!db.students.length){toast('Сначала добавьте ученика');studentModal();return}let old=db.lessons.find(l=>l.id===id),s=student(old?.studentId)||db.students.find(s=>s.active!==false)||db.students[0];let l=old||{studentId:s.id,date:date||focus,time:time||'16:00',duration:s.duration,price:s.price,status:'planned',billing:billingFor(s),paid:false,topic:'',notes:'',homework:''};modalContext={kind:'lesson',id:id||null};showModal(old?'Карточка занятия · '+nameOf(old):'Новое занятие',`<form id="lessonform"><div class="formgrid">${selectField('Ученик','studentId',db.students.map(s=>[s.id,s.name+(s.active===false?' (архив)':'')]),l.studentId)}${field('Дата','date',l.date,'date','required')}${field('Начало','time',l.time,'time','required')}${field('Длительность, мин','duration',l.duration,'number','min="5" max="240" required')}${field('Стоимость, ₽','price',l.price,'number','min="0" step="0.01" required')}${selectField('Статус','status',Object.entries(statuses),l.status)}
+    ${selectField('Система оплаты','billing',billingModes,l.billing||(old&&(old.paid||chargeable(old))?'lesson':billingFor(s)))}
+    ${l.previousIndividualPayment ? `<p class="note field full">Ранее отмеченная поурочная оплата: ${money(l.previousIndividualPayment.price)}.</p>` : ''}
     <p id="lesson-payment-note" class="note field full"></p><label id="lesson-paid" class="checkline field full" style="display:flex"><input type="checkbox" name="paid" ${l.paid?'checked':''}> Оплачено</label>${area('Тема занятия','topic',l.topic,'Например, автоматизация звука Р в словах')}${area('Что прошли на занятии / комментарии','notes',l.notes,'Упражнения, успехи, трудности или причина отмены')}${area('Домашнее задание','homework',l.homework,'Что закрепить дома')}</div><div class="modalfooter">${old?btn('Личная карточка','student','outline',`data-id="${esc(l.studentId)}"`)+btn('Удалить занятие','deletelesson','danger'):''}${btn('Закрыть','close','outline')}<button class="primary" type="submit">Сохранить занятие</button></div></form>`);updateLessonBilling()}
 function isOverlap(a,b){return a.date===b.date&&active(a)&&active(b)&&mins(a.time)<mins(b.time)+Number(b.duration)&&mins(b.time)<mins(a.time)+Number(a.duration)}
-function fillDates(dates){let added=0,skip=0,conflicts=0;for(let date of dates)for(let s of db.students.filter(x=>activeFor(x,date)))for(let t of slotsFor(s,date).filter(t=>t.day===dow(date))){let key=t.id+'|'+date;if(db.lessons.some(l=>l.sourceKey===key||l.studentId===s.id&&l.date===date&&l.time===t.time)){skip++;continue}let l={id:uid(),studentId:s.id,name:s.name,type:s.type,date,time:t.time,duration:t.duration,price:s.price,status:'planned',paid:false,topic:'',notes:'',homework:'',sourceKey:key};if(db.lessons.some(x=>isOverlap(l,x))){conflicts++;continue}db.lessons.push(l);added++}save();render();toast(`Добавлено: ${added}${skip?' · уже есть: '+skip:''}${conflicts?' · пропущено из-за пересечения: '+conflicts:''}${!added&&!skip&&!conflicts?' · в шаблоне нет занятий':''}`)}
+function fillDates(dates){let added=0,skip=0,conflicts=0;for(let date of dates)for(let s of db.students.filter(x=>activeFor(x,date)))for(let t of slotsFor(s,date).filter(t=>t.day===dow(date))){let key=t.id+'|'+date;if(db.lessons.some(l=>l.sourceKey===key||l.studentId===s.id&&l.date===date&&l.time===t.time)){skip++;continue}let l={id:uid(),studentId:s.id,name:s.name,type:s.type,date,time:t.time,duration:t.duration,price:s.price,status:'planned',billing:billingFor(s),paid:false,topic:'',notes:'',homework:'',sourceKey:key};if(db.lessons.some(x=>isOverlap(l,x))){conflicts++;continue}db.lessons.push(l);added++}save();render();toast(`Добавлено: ${added}${skip?' · уже есть: '+skip:''}${conflicts?' · пропущено из-за пересечения: '+conflicts:''}${!added&&!skip&&!conflicts?' · в шаблоне нет занятий':''}`)}
 function backup(){let a=document.createElement('a'),blob=new Blob([JSON.stringify(db,null,2)],{type:'application/json'});a.href=URL.createObjectURL(blob);a.download='Кабинет-логопеда-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);toast('Резервная копия сформирована')}
 function navigate(p){page=p;closeModal();render();window.scrollTo(0,0)}
 document.addEventListener('click',e=>{let b=e.target.closest('[data-act]');if(!b)return;let a=b.dataset.act,id=b.dataset.id,date=b.dataset.date,time=b.dataset.time;switch(a){case'nav':navigate(b.dataset.page);break;case'newstudent':studentModal();break;case'student':studentModal(id);break;case'newlesson':lessonModal(null,date,time);break;case'lesson':lessonModal(id);break;case'close':closeModal();break;case'addslot':$('#slots').insertAdjacentHTML('beforeend',scheduleRow({id:uid(),day:0,time:'16:00',duration:Number($('#f-duration').value)||30}));break;case'removeslot':b.closest('.schedrow').remove();break;case'prev':case'next':{let n=a==='prev'?-1:1;if(mode==='month'){let d=parse(focus);d.setDate(1);d.setMonth(d.getMonth()+n);focus=dateKey(d)}else focus=plus(focus,n*(mode==='week'?7:1));render();break}case'today':focus=today();render();break;case'mode':mode=b.dataset.mode;render();break;case'openday':focus=date;mode='day';render();break;case'hours':fullHours=!fullHours;render();break;case'fillday':fillDates([date]);break;case'fillweek':fillDates(Array.from({length:7},(_,i)=>plus(monday(focus),i)));break;case'cleardemo':if(confirm('Удалить только учеников с пометкой «(пример)» и их занятия? Ваши ученики сохранятся.')){removeStudents(demoIds());save();render();toast('Примеры удалены. Ваши ученики сохранены.')}break;case'deletestudent':{let s=student(modalContext?.id);if(!s||modalContext?.kind!=='student')break;let count=db.lessons.filter(l=>l.studentId===s.id).length;if(confirm('Удалить ученика «'+s.name+'» навсегда? Будут удалены его карточка и все занятия ('+count+'), включая историю и отметки об оплате. Для сохранения истории отмените удаление и снимите галочку «Активный ученик».')){removeStudents(new Set([s.id]));save();closeModal();render();toast('Ученик удалён')}break}case'deletelesson':if(modalContext?.id&&confirm('Удалить занятие и запись о нём?')){db.lessons=db.lessons.filter(l=>l.id!==modalContext.id);save();closeModal();render();toast('Занятие удалено')}break;case'backup':backup();break;case'restore':$('#file').click();break}});
@@ -78,8 +79,14 @@ if(previous&&(previous.billing||'lesson')!==s.billing){
     if(lesson.studentId===id&&!lesson.paid&&['planned','moved'].includes(lesson.status)) lesson.billing=s.billing;
   }
 }
-let result=rebuildStudent(s,effective);save();closeModal();render();toast('Карточка сохранена'+(result.added?' · добавлено занятий: '+result.added:'')+(result.conflicts?' · пересечения, пропущено: '+result.conflicts:''))}else{let s=student(v.studentId),old=db.lessons.find(l=>l.id===modalContext.id);if(!s)return;let l={...(old||{}),manual:old?.manual||!!(old&&(old.date!==v.date||old.time!==v.time||old.studentId!==v.studentId)),id:old?.id||uid(),studentId:s.id,name:s.name,type:old&&old.studentId===s.id?old.type:s.type,date:v.date,time:v.time,duration:Number(v.duration),price:Number(v.price),status:v.status,billing:v.billing,paid:v.billing!=='subscription'&&f.has('paid'),topic:v.topic,notes:v.notes,homework:v.homework};if(mins(l.time)+l.duration>1440){toast('Занятие должно закончиться до полуночи');return}if(db.lessons.some(x=>x.id!==l.id&&x.studentId===l.studentId&&x.date===l.date&&x.time===l.time&&active(x)&&active(l))){toast('Такое занятие уже есть');return}if(db.lessons.some(x=>x.id!==l.id&&isOverlap(l,x))&&!confirm('В это время уже есть другое занятие. Всё равно сохранить?'))return;let missing=allocateSubscription(l,old);let i=db.lessons.findIndex(x=>x.id===l.id);if(i<0)db.lessons.push(l);else db.lessons[i]=l;save();focus=l.date;closeModal();render();toast(missing?'Занятие сохранено без списания: нет доступных оплаченных занятий.':'Занятие сохранено')}});
-document.addEventListener('change',async e=>{let t=e.target;if(t.id==='file'){let file=t.files[0];t.value='';if(!file)return;try{let x=JSON.parse(await file.text());if(!validDB(x))throw Error('format');if(confirm('Заменить текущие данные содержимым резервной копии?')){db=x;save();closeModal();render();toast('Данные восстановлены')}}catch(err){toast('Не удалось восстановить: неверный формат файла')}}if(t.id==='paymonth'&&t.value){focus=t.value+'-01';render()}if(t.dataset.pay){let l=db.lessons.find(x=>x.id===t.dataset.pay);if(l&&l.billing!=='subscription'){l.paid=t.checked;save();render()}}if(t.id==='f-studentId'&&modalContext?.kind==='lesson'){let s=student(t.value);if(s){$('#f-price').value=s.price;$('#f-duration').value=s.duration;$('#f-billing').value=s.billing||'lesson';updateLessonBilling()}}});
+let result=rebuildStudent(s,effective);save();closeModal();render();toast('Карточка сохранена'+(result.added?' · добавлено занятий: '+result.added:'')+(result.conflicts?' · пересечения, пропущено: '+result.conflicts:''))}else{let s=student(v.studentId),old=db.lessons.find(l=>l.id===modalContext.id);if(!s)return;let l={...(old||{}),manual:old?.manual||!!(old&&(old.date!==v.date||old.time!==v.time||old.studentId!==v.studentId)),id:old?.id||uid(),studentId:s.id,name:s.name,type:old&&old.studentId===s.id?old.type:s.type,date:v.date,time:v.time,duration:Number(v.duration),price:Number(v.price),status:v.status,billing:v.billing,paid:v.billing!=='subscription'&&f.has('paid'),topic:v.topic,notes:v.notes,homework:v.homework};if(mins(l.time)+l.duration>1440){toast('Занятие должно закончиться до полуночи');return}if(db.lessons.some(x=>x.id!==l.id&&x.studentId===l.studentId&&x.date===l.date&&x.time===l.time&&active(x)&&active(l))){toast('Такое занятие уже есть');return}if(db.lessons.some(x=>x.id!==l.id&&isOverlap(l,x))&&!confirm('В это время уже есть другое занятие. Всё равно сохранить?'))return;let missing=allocateSubscription(l,old);
+if(old?.paid&&l.billing==='subscription'){
+  if(!l.subscriptionId){toast('Поурочная оплата сохранена. Для перевода нужно доступное занятие в абонементе.');return}
+  if(!confirmIndividualConversion([old]))return;
+  l.previousIndividualPayment={price:old.price};
+}
+let i=db.lessons.findIndex(x=>x.id===l.id);if(i<0)db.lessons.push(l);else db.lessons[i]=l;save();focus=l.date;closeModal();render();toast(missing?'Занятие сохранено без списания: нет доступных оплаченных занятий.':'Занятие сохранено')}});
+document.addEventListener('change',async e=>{let t=e.target;if(t.id==='file'){let file=t.files[0];t.value='';if(!file)return;try{let x=JSON.parse(await file.text());if(!validDB(x))throw Error('format');if(confirm('Заменить текущие данные содержимым резервной копии?')){db=x;save();closeModal();render();toast('Данные восстановлены')}}catch(err){toast('Не удалось восстановить: неверный формат файла')}}if(t.id==='paymonth'&&t.value){focus=t.value+'-01';render()}if(t.dataset.pay){let l=db.lessons.find(x=>x.id===t.dataset.pay);if(l&&l.billing!=='subscription'){l.paid=t.checked;save();render()}}if(t.id==='f-studentId'&&modalContext?.kind==='lesson'){let s=student(t.value);if(s){$('#f-price').value=s.price;$('#f-duration').value=s.duration;$('#f-billing').value=billingFor(s);updateLessonBilling()}}});
 document.addEventListener('input',e=>{if(e.target.id==='f-birth'){$('#agevalue').textContent=ageText(e.target.value)||'Укажите дату рождения'}if(e.target.id==='search'){let q=e.target.value.toLowerCase();document.querySelectorAll('.studentcard').forEach(c=>c.classList.toggle('hidden',!c.dataset.search.includes(q)))}});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&modalContext)closeModal();if((e.key==='Enter'||e.key===' ')&&e.target.matches('.dayhead[data-act]')){e.preventDefault();e.target.click()}});
 
 function revisionFor(s,date){return (s.revisions||[]).filter(r=>r.from<=date).sort((a,b)=>b.from.localeCompare(a.from))[0]}
@@ -90,7 +97,7 @@ function birthdayPanel(){let a=db.students.filter(s=>s.birth&&s.active!==false).
 function futureTime(l){return l.date>today()||(l.date===today()&&mins(l.time)>new Date().getHours()*60+new Date().getMinutes())}
 function movable(l){return futureTime(l)&&['planned','moved'].includes(l.status)}
 function protectedLesson(l){return !futureTime(l)||!['planned','moved'].includes(l.status)||l.paid||l.topic||l.notes||l.homework||l.manual||!l.sourceKey}
-function rebuildStudent(s,effective){let last=[plus(monday(effective),6),...db.lessons.filter(l=>l.studentId===s.id&&l.date>=effective).map(l=>l.date)].sort().pop();let removed=db.lessons.filter(l=>l.studentId===s.id&&l.date>=effective&&!protectedLesson(l));let originals=new Map(removed.map(l=>[l.sourceKey,l]));db.lessons=db.lessons.filter(l=>!removed.includes(l));let added=0,conflicts=0;for(let date=effective;date<=last;date=plus(date,1)){if(!activeFor(s,date))continue;for(let t of slotsFor(s,date).filter(t=>t.day===dow(date))){let key=t.id+'|'+date;let l={id:originals.get(key)?.id||uid(),studentId:s.id,name:s.name,type:s.type,date,time:t.time,duration:t.duration,price:s.price,status:'planned',paid:false,topic:'',notes:'',homework:'',sourceKey:key};if(!futureTime(l))continue;if(db.lessons.some(x=>x.sourceKey===key||x.studentId===s.id&&x.date===date&&x.time===t.time))continue;if(db.lessons.some(x=>isOverlap(l,x))){conflicts++;continue}db.lessons.push(l);added++}}return {added,conflicts}}
+function rebuildStudent(s,effective){let last=[plus(monday(effective),6),...db.lessons.filter(l=>l.studentId===s.id&&l.date>=effective).map(l=>l.date)].sort().pop();let removed=db.lessons.filter(l=>l.studentId===s.id&&l.date>=effective&&!protectedLesson(l));let originals=new Map(removed.map(l=>[l.sourceKey,l]));db.lessons=db.lessons.filter(l=>!removed.includes(l));let added=0,conflicts=0;for(let date=effective;date<=last;date=plus(date,1)){if(!activeFor(s,date))continue;for(let t of slotsFor(s,date).filter(t=>t.day===dow(date))){let key=t.id+'|'+date;let l={id:originals.get(key)?.id||uid(),studentId:s.id,name:s.name,type:s.type,date,time:t.time,duration:t.duration,price:s.price,status:'planned',billing:billingFor(s),paid:false,topic:'',notes:'',homework:'',sourceKey:key};if(!futureTime(l))continue;if(db.lessons.some(x=>x.sourceKey===key||x.studentId===s.id&&x.date===date&&x.time===t.time))continue;if(db.lessons.some(x=>isOverlap(l,x))){conflicts++;continue}db.lessons.push(l);added++}}return {added,conflicts}}
 let dragged=null,moveTarget=null;
 document.addEventListener('dragstart',e=>{let b=e.target.closest('[draggable="true"][data-id]');if(!b)return;dragged=b.dataset.id;e.dataTransfer.setData('text/plain',dragged);e.dataTransfer.effectAllowed='move';b.classList.add('dragging')});
 document.addEventListener('dragend',()=>{dragged=null;document.querySelectorAll('.dropzone,.dragging').forEach(x=>x.classList.remove('dropzone','dragging'))});
@@ -98,6 +105,7 @@ document.addEventListener('dragover',e=>{let col=e.target.closest('[data-dropdat
 document.addEventListener('drop',e=>{let col=e.target.closest('[data-dropdate]');if(!col||!dragged)return;e.preventDefault();let l=db.lessons.find(x=>x.id===dragged);dragged=null;document.querySelectorAll('.dropzone,.dragging').forEach(x=>x.classList.remove('dropzone','dragging'));if(!l||!movable(l))return;let date=col.dataset.dropdate,time=l.time;if(col.dataset.start!==undefined){let m=Number(col.dataset.start)+Math.floor((e.clientY-col.getBoundingClientRect().top)/40)*30;time=hm(Math.max(0,Math.min(1440-Number(l.duration),m)))}if(l.date===date&&l.time===time)return;moveTarget={id:l.id,date,time};let canRepeat=monday(date)===monday(l.date)&&!!l.sourceKey&&!!student(l.studentId)&&!!slotsFor(student(l.studentId),l.date).find(t=>t.id===l.sourceKey.split('|')[0]);modalContext={kind:'move',id:l.id};showModal('Перенос занятия · '+nameOf(l),`<p>Было: <b>${fmt(l.date)} · ${l.time}</b></p><p>Стало: <b>${fmt(date)} · ${time}</b></p><p class="note">Прошедшие занятия и история сохранятся.</p><div class="stack">${btn('Только это занятие','moveonce','primary')}${canRepeat?btn('Это и последующие занятия этого дня недели','movefuture','outline'):''}${btn('Отмена','close','outline')}</div>`)});
 document.addEventListener('click',e=>{let b=e.target.closest('[data-act]');if(!b||!['moveonce','movefuture'].includes(b.dataset.act))return;let l=db.lessons.find(x=>x.id===moveTarget?.id);if(!l)return;let {date,time}=moveTarget;let moved={...l,date,time,status:'moved',manual:true};if(!futureTime(moved)||mins(time)+Number(l.duration)>1440){toast('Выберите будущее время в пределах дня');return}if(db.lessons.some(x=>x.id!==l.id&&isOverlap(moved,x))&&!confirm('В это время уже есть занятие. Всё равно перенести?'))return;if(b.dataset.act==='movefuture'){let s=student(l.studentId),slotId=l.sourceKey.split('|')[0],effective=[l.date,date].sort()[0];let slots=slotsFor(s,l.date).map(t=>t.id===slotId?{...t,day:dow(date),time}:t);if(slots.some((t,i)=>slots.slice(0,i).some(u=>u.day===t.day&&mins(t.time)<mins(u.time)+u.duration&&mins(u.time)<mins(t.time)+t.duration))){toast('В постоянном расписании ученика есть пересечение');return}let rev=s.revisions||[{from:'0001-01-01',slots:s.slots,active:s.active!==false}];s.revisions=[...rev.filter(r=>r.from<effective),{from:effective,slots,active:true}];s.slots=slots;Object.assign(l,moved);l.sourceKey=slotId+'|'+date;let result=rebuildStudent(s,effective);toast('Расписание изменено'+(result.conflicts?' · пересечения: '+result.conflicts:''))}else{Object.assign(l,moved);toast('Занятие перенесено')}save();focus=date;closeModal();render();moveTarget=null});
 
+const billingFor = s => s.billing || 'lesson';
 const billingModes = [['lesson', 'Поурочная оплата'], ['subscription', 'Абонемент']];
 
 function subscriptions() {
@@ -145,13 +153,13 @@ function renewalPanel() {
         pass.paidOn <= date && (!next || pass.start <= next.date)
       ).reduce((sum, pass) => sum + pass.count - usedLessons(pass).length, 0);
       return {s, available};
-    }).filter(({available}) => available <= 1)
+    }).filter(({available}) => available <= 2)
     .sort((a, b) => a.available - b.available);
   return `<section class="panel" id="renewal-panel"><h2>Пора продлить абонемент</h2>
     ${reminders.length ? `<div class="lessonlist">${reminders.map(({s, available}) =>
       `<div class="row spread">
         ${btn(esc(s.name), 'student', 'outline small', `data-id="${esc(s.id)}"`)}
-        <span class="pill">${available ? 'Осталось 1 занятие' : 'Нет оплаченных занятий'}</span>
+        <span class="pill">${available === 2 ? 'Осталось 2 занятия' : available === 1 ? 'Осталось 1 занятие' : 'Нет оплаченных занятий'}</span>
         ${btn('Продлить', 'newpass', 'primary small', `data-id="${esc(s.id)}" aria-label="Продлить абонемент: ${esc(s.name)}"`)}
       </div>`).join('')}</div>` : '<p class="note">Сейчас продление не требуется.</p>'}
   </section>`;
@@ -229,6 +237,40 @@ function subscriptionPage() {
     : '<div class="empty">Выберите «Абонемент» в личной карточке ученика, чтобы начать.</div>';
 }
 
+function confirmIndividualConversion(lessons) {
+  const count = lessons.filter(lesson => lesson.paid).length;
+  return count === 0 || confirm(
+    `Выбрано занятий с поурочной оплатой: ${count}. Перевести их в абонемент? Поурочные платежи за эти занятия будут исключены из полученного дохода.`
+  );
+}
+
+function retroactiveLessons(studentId, start) {
+  const date = today();
+  if (!start || start >= date) return [];
+  return sortLessons(db.lessons.filter(lesson =>
+    lesson.studentId === studentId && lesson.status === 'done' &&
+    lesson.date >= start && lesson.date <= date && !lesson.subscriptionId
+  ));
+}
+
+function showRetroactiveLessons(form) {
+  const list = form.querySelector('#pass-retroactive');
+  if (!list) return;
+  const start = form.elements.start.value;
+  const selected = new Set(new FormData(form).getAll('retroactiveLesson'));
+  const lessons = retroactiveLessons(modalContext.studentId, start);
+  list.hidden = !start || start >= today();
+  list.innerHTML = lessons.length ? `<h3>Ранее проведённые занятия</h3>
+    <p class="note">Выберите занятия, которые нужно списать с этого абонемента.</p>
+    <div class="lessonlist">${lessons.map(lesson => `<label class="listlesson">
+      <input type="checkbox" name="retroactiveLesson" value="${esc(lesson.id)}"
+        ${selected.has(lesson.id) ? 'checked' : ''}>
+      <span class="info"><b>${fmt(lesson.date, {day:'numeric', month:'long', year:'numeric'})} · ${esc(lesson.time)}</b>
+        ${lesson.topic ? `<small>${esc(lesson.topic)}</small>` : ''}</span>
+      ${lesson.paid ? '<span class="pill">Оплачено поурочно</span>' : ''}
+    </label>`).join('')}</div>` : '<p class="note">За этот период нет проведённых занятий, доступных для включения.</p>';
+}
+
 function subscriptionModal(studentId, pass) {
   const s = student(studentId);
   if (!s) return;
@@ -243,12 +285,16 @@ function subscriptionModal(studentId, pass) {
     ${field('Общая сумма абонемента, ₽', 'total', pass?.total ?? s.price, 'number', 'min="0" step="0.01" required')}
     ${area('Комментарий', 'comment', pass?.comment)}
     </div><p class="note">Остаток действует до исчерпания. При продлении сначала используются более ранние доступные абонементы. Отработанная сумма рассчитывается пропорционально общей сумме и числу списанных занятий.</p>
+    ${pass ? '' : '<section id="pass-retroactive" class="pass-section" hidden></section>'}
     <div class="modalfooter">${btn('К карточке ученика', 'student', 'outline', `data-id="${esc(s.id)}"`)}
     <button class="primary" type="submit">Сохранить абонемент</button></div></form>`);
 }
 
 function saveSubscription(form) {
-  const fields = Object.fromEntries(new FormData(form));
+  const formData = new FormData(form);
+  const selected = new Set(formData.getAll('retroactiveLesson'));
+  formData.delete('retroactiveLesson');
+  const fields = Object.fromEntries(formData);
   const {id, studentId} = modalContext;
   const pass = {...fields, id: id ?? uid(), studentId, count: Number(fields.count),
     unit: Number(fields.unit), total: Number(fields.total)};
@@ -261,14 +307,27 @@ function saveSubscription(form) {
     toast('Новые условия должны учитывать уже списанные занятия');
     return;
   }
+  const lessons = id ? [] : retroactiveLessons(studentId, pass.start).filter(lesson => selected.has(lesson.id));
+  if (lessons.length !== selected.size || lessons.length > pass.count) {
+    toast('Проверьте выбранные занятия: они должны быть доступны и помещаться в абонемент');
+    return;
+  }
+  if (!confirmIndividualConversion(lessons)) return;
+
   db.subscriptions ??= [];
   const index = db.subscriptions.findIndex(item => item.id === id);
   if (index < 0) db.subscriptions.push(pass);
   else db.subscriptions[index] = pass;
+  for (const lesson of lessons) {
+    if (lesson.paid) lesson.previousIndividualPayment = {price: lesson.price};
+    lesson.paid = false;
+    lesson.billing = 'subscription';
+    lesson.subscriptionId = pass.id;
+  }
   save();
   render();
   studentModal(studentId);
-  toast('Абонемент сохранён');
+  toast(lessons.length ? 'Абонемент сохранён · списано занятий: ' + lessons.length : 'Абонемент сохранён');
 }
 
 function validSubscription(pass) {
@@ -327,7 +386,9 @@ document.addEventListener('submit', event => {
 
 document.addEventListener('input', event => {
   const form = event.target.form;
-  if (form?.id !== 'passform' || !['count', 'unit'].includes(event.target.name)) return;
+  if (form?.id !== 'passform') return;
+  if (event.target.name === 'start') showRetroactiveLessons(form);
+  if (!['count', 'unit'].includes(event.target.name)) return;
   const unitCents = Math.round(Number(form.elements.unit.value) * 100);
   form.elements.total.value = (Number(form.elements.count.value) * unitCents / 100).toFixed(2);
 });
@@ -350,6 +411,9 @@ function updateLessonBilling() {
 }
 
 document.addEventListener('change', event => {
+  if (event.target.form?.id === 'passform' && event.target.name === 'start') {
+    showRetroactiveLessons(event.target.form);
+  }
   if (event.target.form?.id === 'lessonform' && ['billing', 'date', 'status'].includes(event.target.name)) {
     updateLessonBilling();
   }
