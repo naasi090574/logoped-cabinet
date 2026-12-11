@@ -265,7 +265,7 @@ if (old?.paid && !l.paid && l.billing === 'subscription') {
   if (l.subscriptionId && !confirmIndividualConversion([old])) return;
   if (l.subscriptionId) l.previousIndividualPayment = {price: receiptCents(old) / 100, paidOn: receiptDate(old)};
 }
-let i=db.lessons.findIndex(x=>x.id===l.id);if(i<0)db.lessons.push(l);else db.lessons[i]=l;save();focus=l.date;closeModal();render();toast(missing?'Занятие сохранено без списания: нет доступных оплаченных занятий.':'Занятие сохранено')}});
+let i=db.lessons.findIndex(x=>x.id===l.id);if(i<0)db.lessons.push(l);else db.lessons[i]=l;save();focus=l.date;closeModal();render();toast(missing?'Занятие сохранено без списания · ожидает абонемента.':'Занятие сохранено')}});
 document.addEventListener('change',async e=>{let t=e.target;if(t.id==='file'){let file=t.files[0];t.value='';if(!file)return;try{let x=JSON.parse(await file.text());if(!validDB(x))throw Error('format');if(confirm('Заменить текущие данные содержимым резервной копии?')){db=x;save();closeModal();render();toast('Данные восстановлены')}}catch(err){toast('Не удалось восстановить: неверный формат файла')}}if(t.id==='f-studentId'&&modalContext?.kind==='lesson'){let s=student(t.value);if(s){$('#f-price').value=s.price;$('#f-duration').value=s.duration;updateLessonBilling()}}});
 document.addEventListener('input',e=>{if(e.target.id==='f-birth'){$('#agevalue').textContent=ageText(e.target.value)||'Укажите дату рождения'}if(e.target.id==='search'){let q=e.target.value.toLowerCase();document.querySelectorAll('.studentcard').forEach(c=>c.classList.toggle('hidden',!c.dataset.search.includes(q)))}});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&modalContext)closeModal();if((e.key==='Enter'||e.key===' ')&&e.target.matches('.dayhead[data-act]')){e.preventDefault();e.target.click()}});
 
@@ -310,7 +310,13 @@ function orderedPasses(studentId) {
 
 function lessonPaymentLabel(lesson) {
   if (lesson.subscriptionId) return 'Списано с абонемента';
-  return lesson.paid ? 'Оплачено поурочно' : 'Не оплачено';
+  if (lesson.paid) return 'Оплачено поурочно';
+  return waitsForSubscription(lesson) ? 'Ожидает абонемента' : 'Не оплачено';
+}
+
+function waitsForSubscription(lesson) {
+  return chargeable(lesson) && !lesson.paid && !lesson.subscriptionId &&
+    (lesson.billing === 'subscription' || student(lesson.studentId)?.billing === 'subscription');
 }
 
 function lessonBilling(lesson, s) {
@@ -454,41 +460,99 @@ function retroactiveLessons(studentId, start) {
   ));
 }
 
+function subscriptionFormData(form) {
+  const values = new FormData(form);
+  const selected = new Set(values.getAll('retroactiveLesson'));
+  values.delete('retroactiveLesson');
+  const fields = Object.fromEntries(values);
+  const {id, studentId} = modalContext;
+  const original = subscriptions().find(item => item.id === id);
+  const pass = {...original, ...fields, studentId, count: Number(fields.count),
+    unit: Number(fields.unit), total: Number(fields.total)};
+  return {pass, original, selected};
+}
+
+function subscriptionLessonPlan({pass, original, selected}) {
+  const used = original ? usedLessons(original) : [];
+  const available = Math.max(0, pass.count - used.length);
+  const candidates = retroactiveLessons(pass.studentId, pass.start);
+  const autoEnabled = pass.paidOn && pass.paidOn <= today() &&
+    (!original || original.start !== pass.start || original.paidOn > today());
+  // Unused sessions carry over. Only automatic backfilling is limited to this subscription month.
+  const finalMonth = [pass.month, pass.start.slice(0, 7)].sort()[1];
+  const waiting = autoEnabled ? candidates.filter(lesson =>
+    waitsForSubscription(lesson) && lesson.date.slice(0, 7) <= finalMonth
+  ) : [];
+  const waitingIds = new Set(waiting.map(lesson => lesson.id));
+  const automatic = waiting.slice(0, available);
+  const optional = candidates.filter(lesson => !waitingIds.has(lesson.id));
+  const manual = optional.filter(lesson => selected.has(lesson.id));
+  return {used, automatic, optional, manual, available};
+}
+
+function showSubscriptionPreview(form, data = subscriptionFormData(form), plan = subscriptionLessonPlan(data)) {
+  const {pass} = data;
+  const {used, automatic, manual} = plan;
+  const preview = form.querySelector('#pass-preview');
+  if (!pass.start || !pass.month || !validReceiptDate(pass.paidOn) || !Number.isSafeInteger(pass.count) ||
+      pass.count < 1 || !Number.isFinite(pass.total) || pass.total < 0) {
+    preview.textContent = 'Укажите дату начала, фактическую дату оплаты, количество занятий и сумму.';
+    return;
+  }
+  const spent = used.length + automatic.length + manual.length;
+  const remaining = pass.count - spent;
+  if (remaining < 0 || used.some(lesson => lesson.date < pass.start)) {
+    preview.textContent = 'Проверьте даты и количество занятий: выбранные и уже списанные занятия должны помещаться в абонемент.';
+    return;
+  }
+  const balance = (cents(pass.total) - earnedThrough(pass, spent)) / 100;
+  preview.textContent = `Автоматически спишется: ${automatic.length}. ` +
+    (manual.length ? `Выбрано дополнительно: ${manual.length}. ` : '') +
+    `Остаток после сохранения: ${remaining} зан. · ${money(balance)}.`;
+}
+
 function showRetroactiveLessons(form) {
   const list = form.querySelector('#pass-retroactive');
-  if (!list) return;
-  const start = form.elements.start.value;
-  const selected = new Set(new FormData(form).getAll('retroactiveLesson'));
-  const {id, studentId} = modalContext;
-  const lessons = retroactiveLessons(studentId, start);
-  const alreadyUsed = id ? usedLessons({id, studentId}).length : 0;
-  const available = Math.max(0, (Number(form.elements.count.value) || 0) - alreadyUsed);
-  list.hidden = !start || start > today();
-  list.innerHTML = lessons.length ? `<h3>Ранее проведённые занятия</h3>
-    <p class="note">Выберите занятия, которые нужно списать с этого абонемента. Свободных занятий: ${available}.</p>
-    <div class="lessonlist">${lessons.map(lesson => `<label class="listlesson">
+  const data = subscriptionFormData(form);
+  const plan = subscriptionLessonPlan(data);
+  const {pass, selected} = data;
+  const {automatic, optional} = plan;
+  showSubscriptionPreview(form, data, plan);
+  list.hidden = !pass.start || pass.start > today();
+  list.innerHTML = automatic.length ? `<h3>Будут списаны автоматически</h3>
+    <p class="note">${automatic.map(lesson => fmt(lesson.date) + ' · ' + esc(lesson.time)).join(', ')}</p>` : '';
+  if (!optional.length) {
+    if (!automatic.length) list.innerHTML = '<p class="note">Нет проведённых занятий, доступных для включения.</p>';
+    return;
+  }
+  list.innerHTML += `<h3>Дополнительные занятия</h3>
+    <p class="note">Эти занятия можно включить вручную. Для ранее оплаченных поурочно потребуется подтверждение.</p>
+    <div class="lessonlist">${optional.map(lesson => `<label class="listlesson">
       <input type="checkbox" name="retroactiveLesson" value="${esc(lesson.id)}"
         ${selected.has(lesson.id) ? 'checked' : ''}>
       <span class="info"><b>${fmt(lesson.date, {day:'numeric', month:'long', year:'numeric'})} · ${esc(lesson.time)}</b>
         ${lesson.topic ? `<small>${esc(lesson.topic)}</small>` : ''}</span>
       ${lesson.paid ? '<span class="pill">Оплачено поурочно</span>' : ''}
-    </label>`).join('')}</div>` : '<p class="note">За этот период нет проведённых занятий, доступных для включения.</p>';
+    </label>`).join('')}</div>`;
 }
 
 function subscriptionModal(studentId, pass, focusLessons = false) {
   const s = student(studentId);
   if (!s) return;
-  modalContext = {kind: 'subscription', id: pass?.id, studentId};
+  const month = pass?.month ?? today().slice(0, 7);
+  const first = month + '-01';
+  modalContext = {kind: 'subscription', id: pass?.id, studentId, followMonth: !pass || pass.start === first};
   showModal(focusLessons ? 'Включить проведённые занятия' : pass ? 'Редактировать абонемент' : 'Новый абонемент', `<form id="passform">
     <p class="sub">${esc(s.name)}</p><div class="formgrid">
-    ${field('Месяц и год', 'month', pass?.month ?? today().slice(0, 7), 'month', 'required')}
-    ${field('Дата оплаты', 'paidOn', pass?.paidOn ?? today(), 'date', 'required')}
-    ${field('Дата начала действия', 'start', pass?.start ?? today(), 'date', 'required')}
+    ${field('Месяц и год', 'month', month, 'month', 'required')}
+    ${field('Дата оплаты', 'paidOn', pass?.paidOn ?? today(), 'date', `required max="${today()}"`)}
+    ${field('Дата начала действия', 'start', pass?.start ?? first, 'date', 'required')}
     ${field('Количество оплаченных занятий', 'count', pass?.count ?? 1, 'number', 'min="1" step="1" required')}
     ${field('Стоимость одного занятия, ₽', 'unit', pass?.unit ?? s.price, 'number', 'min="0" step="0.01" required')}
     ${field('Общая сумма абонемента, ₽', 'total', pass?.total ?? s.price, 'number', 'min="0" step="0.01" required')}
     ${area('Комментарий', 'comment', pass?.comment)}
     </div><p class="note">Остаток действует до исчерпания. При продлении сначала используются более ранние доступные абонементы. Отработанная сумма рассчитывается пропорционально общей сумме и числу списанных занятий.</p>
+    <p id="pass-preview" class="banner" aria-live="polite"></p>
     <section id="pass-retroactive" class="pass-section" tabindex="-1" hidden></section>
     <div class="modalfooter">${btn('К карточке ученика', 'student', 'outline', `data-id="${esc(s.id)}"`)}
     <button class="primary" type="submit">${focusLessons ? 'Включить выбранные занятия' : 'Сохранить абонемент'}</button></div></form>`);
@@ -498,25 +562,22 @@ function subscriptionModal(studentId, pass, focusLessons = false) {
 }
 
 function saveSubscription(form) {
-  const formData = new FormData(form);
-  const selected = new Set(formData.getAll('retroactiveLesson'));
-  formData.delete('retroactiveLesson');
-  const fields = Object.fromEntries(formData);
+  const data = subscriptionFormData(form);
+  const {pass, original, selected} = data;
   const {id, studentId} = modalContext;
-  const original = subscriptions().find(item => item.id === id);
-  const pass = {...original, ...fields, id: id ?? uid(), studentId, type: original?.type || student(studentId)?.type, count: Number(fields.count),
-    unit: Number(fields.unit), total: Number(fields.total)};
-  if (!validSubscription(pass)) {
+  pass.id = id ?? uid();
+  pass.type = original?.type || student(studentId)?.type;
+  if (!validSubscription(pass) || !validReceiptDate(pass.paidOn)) {
     toast('Проверьте количество занятий, даты и суммы');
     return;
   }
-  const used = usedLessons(pass);
+  const {used, automatic, manual, available} = subscriptionLessonPlan(data);
   if (pass.count < used.length || used.some(lesson => lesson.date < pass.start)) {
     toast('Новые условия должны учитывать уже списанные занятия');
     return;
   }
-  const lessons = retroactiveLessons(studentId, pass.start).filter(lesson => selected.has(lesson.id));
-  if (lessons.length !== selected.size || lessons.length > pass.count - used.length) {
+  const lessons = [...automatic, ...manual];
+  if (manual.length !== selected.size || lessons.length > available) {
     toast('Проверьте выбранные занятия: они должны быть доступны и помещаться в абонемент');
     return;
   }
@@ -596,10 +657,19 @@ document.addEventListener('submit', event => {
 document.addEventListener('input', event => {
   const form = event.target.form;
   if (form?.id !== 'passform') return;
-  if (['start', 'count'].includes(event.target.name)) showRetroactiveLessons(form);
-  if (!['count', 'unit'].includes(event.target.name)) return;
-  const unitCents = Math.round(Number(form.elements.unit.value) * 100);
-  form.elements.total.value = (Number(form.elements.count.value) * unitCents / 100).toFixed(2);
+  const name = event.target.name;
+  if (name === 'month' && modalContext.followMonth && form.elements.month.value) {
+    form.elements.start.value = form.elements.month.value + '-01';
+  }
+  if (name === 'start') {
+    modalContext.followMonth = form.elements.start.value === form.elements.month.value + '-01';
+  }
+  if (['count', 'unit'].includes(name)) {
+    const unitCents = cents(form.elements.unit.value);
+    form.elements.total.value = (Number(form.elements.count.value) * unitCents / 100).toFixed(2);
+  }
+  if (['month', 'start', 'paidOn', 'count'].includes(name)) showRetroactiveLessons(form);
+  else if (['total', 'unit', 'retroactiveLesson'].includes(name)) showSubscriptionPreview(form);
 });
 
 function updateLessonBilling() {
@@ -617,7 +687,7 @@ function updateLessonBilling() {
   form.elements.paidOn.required = individual && draft.paid;
   const missing = allocateSubscription(draft, previous);
   const pass = subscriptions().find(item => item.id === draft.subscriptionId);
-  $('#lesson-payment-note').textContent = missing ? 'Нет доступного абонемента. Занятие сохранится без оплаты.'
+  $('#lesson-payment-note').textContent = missing ? 'Нет доступного абонемента. Статус оплаты: «Ожидает абонемента».'
     : pass ? 'Занятие будет списано с абонемента от ' + fmt(pass.start)
     : billing === 'subscription' ? 'Проведённое занятие автоматически спишется с абонемента.'
     : previous?.paid && !previous.paidOn ? 'В старой отметке использована дата занятия. При необходимости укажите дату фактического поступления.'
@@ -626,9 +696,6 @@ function updateLessonBilling() {
 }
 
 document.addEventListener('change', event => {
-  if (event.target.form?.id === 'passform' && event.target.name === 'start') {
-    showRetroactiveLessons(event.target.form);
-  }
   if (event.target.form?.id === 'lessonform' && ['paid', 'date', 'status'].includes(event.target.name)) {
     updateLessonBilling();
   }
