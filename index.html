@@ -13,8 +13,18 @@
 .pass-history{margin-top:8px}.pass-history summary{cursor:pointer}.pass-comment{white-space:pre-wrap}
 .event.missed,.monthitem.missed{border-color:var(--green)}.event.moved,.monthitem.moved,.pill.moved{background:#e2edfa;color:#415d83}
 @media(max-width:570px){.pass-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.lesson-preview{position:fixed;z-index:16;pointer-events:none;width:min(380px,calc(100vw - 20px));
+  max-height:calc(100dvh - 20px);overflow:hidden;background:var(--paper);color:var(--ink);
+  padding:15px 17px;border:1px solid var(--line);border-radius:14px;box-shadow:0 7px 26px #26345226;
+  font-size:15px;line-height:1.45;overflow-wrap:anywhere}
+.lesson-preview>*+*{margin-top:11px}
+.lesson-preview-topic{display:block;font-size:19px;font-weight:700;line-height:1.3;white-space:pre-wrap}
+.lesson-preview b{color:var(--purple)}
+.lesson-preview p{margin:0;white-space:pre-wrap}
+.lesson-preview b+p{margin-top:3px}
 </style></head><body><div class="app"><aside class="sidebar"><div class="brand"><div class="logo">✳</div><div><strong>Мой кабинет<br>логопеда</strong><small>Личное пространство</small></div></div><nav class="nav" id="nav"></nav><div class="sidebottom"><button data-act="backup"><span class="ico">⇩</span> <span>Резервная копия</span></button><button data-act="restore"><span class="ico">⇧</span> <span>Восстановить данные</span></button><input id="file" type="file" accept=".json,application/json" class="hidden"><div class="save" id="saveinfo">● Локальное сохранение</div></div></aside><main class="main" id="main"></main></div><div id="overlay" class="hidden"></div><div id="toast" class="toast hidden" role="status"></div>
-<script>
+<div id="lesson-preview" class="lesson-preview" role="tooltip" hidden></div><script>
 'use strict';
 const KEY='logoped-cabinet-v1', days=['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'], short=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'], statuses={planned:'Запланировано',done:'Проведено',missed:'Пропущено со списанием',canceled:'Отменено без списания',moved:'Перенесено'}, sections=[['dashboard','▦','Рабочий стол'],['calendar','▤','Расписание'],['students','♙','Мои ученики'],['template','▧','Шаблон недели'],['payments','₽','Оплата и итоги'],['subscriptions','▣','Абонементы']];
 const $=s=>document.querySelector(s), esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2), pad=n=>String(n).padStart(2,'0'), dateKey=d=>`${String(d.getFullYear()).padStart(4,'0')}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`, parse=k=>new Date(k+'T12:00:00'), plus=(k,n)=>{let d=parse(k);d.setDate(d.getDate()+n);return dateKey(d)}, dow=k=>(parse(k).getDay()+6)%7, monday=k=>plus(k,-dow(k)), today=()=>dateKey(new Date()), fmt=(k,o={day:'numeric',month:'long'})=>parse(k).toLocaleDateString('ru-RU',o), money=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(n||0)+' ₽', mins=t=>{let [h,m]=String(t).split(':').map(Number);return h*60+m}, hm=m=>`${pad(Math.floor(m/60))}:${pad(m%60)}`, endTime=(t,d)=>hm(mins(t)+Number(d)), student=id=>db.students.find(s=>s.id===id), typeName=t=>t==='firm'?'Ученик фирмы':'Частный ученик', nameOf=l=>student(l.studentId)?.name||l.name||'Ученик', sortLessons=a=>[...a].sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)), sameMonth=(a,b)=>a.slice(0,7)===b.slice(0,7), active=l=>l.status!=='canceled';
@@ -37,8 +47,8 @@ function todayPanel(){let a=sortLessons(db.lessons.filter(l=>l.date===today()));
 function quickPanel(){return `<section class="panel"><h2>Быстрые действия</h2><p class="sub" style="margin-bottom:13px">Всё необходимое под рукой</p><div class="stack">${btn('+ Новый ученик','newstudent','primary')}${btn('＋ Добавить занятие','newlesson','outline')}${btn('▧ Настроить шаблон недели','nav','outline','data-page="template"')}${btn('⇩ Сохранить резервную копию','backup','outline')}</div></section>`}
 function periodLabel(){if(mode==='month')return fmt(focus,{month:'long',year:'numeric'});if(mode==='day')return fmt(focus,{weekday:'long',day:'numeric',month:'long'});let w=monday(focus);return fmt(w)+' — '+fmt(plus(w,6))+' '+parse(plus(w,6)).getFullYear()}
 function calendar(){let w=monday(focus);return `<section class="panel"><div class="sectiontitle"><div><h2>Расписание</h2><p class="sub">Нажмите на занятие для записи или перетащите его мышкой на другое время</p></div>${btn('+ Занятие','newlesson','primary small')}</div><div class="calbar"><div class="row">${btn('‹','prev','outline iconbtn')}<span class="period">${esc(periodLabel())}</span>${btn('›','next','outline iconbtn')}${btn('Сегодня','today','outline small')}</div><div class="seg">${[['day','День'],['week','Неделя'],['month','Месяц']].map(([m,t])=>btn(t,'mode',mode===m?'active':'',`data-mode="${m}"`)).join('')}</div></div><div class="fillbar"><span class="note">Из шаблона:</span>${short.map((d,i)=>btn(d+' ＋','fillday','',`data-date="${plus(w,i)}" title="Добавить занятия: ${fmt(plus(w,i))}"`)).join('')}${btn('Вся неделя ＋','fillweek','fillall')}<span class="note">${fmt(w,{day:'numeric',month:'short'})} – ${fmt(plus(w,6),{day:'numeric',month:'short'})}</span></div>${mode==='month'?monthCal():weekCal()}<div class="row spread"><div class="legend"><span><i class="dot privdot"></i>Частные</span><span><i class="dot firmdot"></i>Фирма</span><span>✓ проведено · ₽ оплачено</span></div>${mode!=='month'?btn(fullHours?'Показать рабочие часы':'Показать весь день','hours','small outline'):''}</div></section>`}
-function weekCal(){let dates=mode==='day'?[focus]:Array.from({length:7},(_,i)=>plus(monday(focus),i));let a=db.lessons.filter(l=>dates.includes(l.date));let start=fullHours?0:Math.min(15*60,...a.map(l=>Math.floor(mins(l.time)/60)*60)), end=fullHours?1440:Math.max(21*60,...a.map(l=>Math.ceil((mins(l.time)+Number(l.duration))/60)*60));end=Math.min(1440,end);let slots=Math.ceil((end-start)/30), height=slots*40;let head=`<div class="dayhead"><span>Время</span></div>`+dates.map(k=>`<div role="button" tabindex="0" class="dayhead ${k===today()?'today':''}" data-act="openday" data-date="${k}"><span>${short[dow(k)]}</span><strong>${parse(k).getDate()}</strong></div>`).join('');let timecol=`<div class="times" style="height:${height}px">${Array.from({length:slots},(_,i)=>`<span class="time" style="top:${i*40+5}px">${hm(start+i*30)}</span>`).join('')}</div>`;let cols=dates.map(k=>{let ls=sortLessons(a.filter(l=>l.date===k));let lanes=[];let assigned=ls.map(l=>{let st=mins(l.time),en=st+Number(l.duration),idx=lanes.findIndex(x=>x<=st);if(idx<0)idx=lanes.length;lanes[idx]=en;return [l,idx]});let n=Math.max(1,lanes.length);return `<div data-dropdate="${k}" data-start="${start}" class="daycol ${k===today()?'today':''}" style="height:${height}px">${Array.from({length:slots},(_,i)=>`<button class="slot" style="top:${i*40}px" data-act="newlesson" data-date="${k}" data-time="${hm(start+i*30)}" aria-label="Добавить занятие ${k} ${hm(start+i*30)}">＋</button>`).join('')}${assigned.map(([l,idx])=>`<button draggable="${movable(l)}" class="event ${l.type==='firm'?'firm':''} ${l.status}" style="top:${(mins(l.time)-start)*40/30+2}px;height:${Math.max(17,Number(l.duration)*40/30-4)}px;left:calc(${idx/n*100}% + 3px);right:calc(${(n-idx-1)/n*100}% + 3px)" data-act="lesson" data-id="${esc(l.id)}" title="${esc(nameOf(l))} ${esc(l.time)}–${endTime(l.time,l.duration)} · ${statuses[l.status]}"><b>${l.status==='done'?'✓ ':''}${esc(nameOf(l))}</b><span>${esc(l.time)}–${endTime(l.time,l.duration)} ${l.paid?' · ₽':''}</span></button>`).join('')}</div>`}).join('');return `<div class="cal-scroll"><div class="weekgrid ${mode==='day'?'one':''}">${head}${timecol}${cols}</div></div>`}
-function monthCal(){let first=focus.slice(0,7)+'-01', start=monday(first), d=parse(first);let last=dateKey(new Date(d.getFullYear(),d.getMonth()+1,0,12)), count=Math.ceil((dow(first)+parse(last).getDate())/7)*7;return `<div class="cal-scroll"><div class="monthgrid">${short.map(s=>`<div class="monthlabel">${s}</div>`).join('')}${Array.from({length:count},(_,i)=>{let k=plus(start,i),ls=sortLessons(db.lessons.filter(l=>l.date===k));return `<div data-dropdate="${k}" class="monthcell ${sameMonth(k,focus)?'':'out'} ${k===today()?'today':''}" data-act="openday" data-date="${k}"><div class="monthnum">${parse(k).getDate()}</div>${ls.slice(0,4).map(l=>`<button draggable="${movable(l)}" class="monthitem ${l.type==='firm'?'firm':''} ${l.status}" data-act="lesson" data-id="${esc(l.id)}">${esc(l.time)} ${esc(nameOf(l))}</button>`).join('')}${ls.length>4?`<span class="note">ещё ${ls.length-4}</span>`:''}</div>`}).join('')}</div></div>`}
+function weekCal(){let dates=mode==='day'?[focus]:Array.from({length:7},(_,i)=>plus(monday(focus),i));let a=db.lessons.filter(l=>dates.includes(l.date));let start=fullHours?0:Math.min(15*60,...a.map(l=>Math.floor(mins(l.time)/60)*60)), end=fullHours?1440:Math.max(21*60,...a.map(l=>Math.ceil((mins(l.time)+Number(l.duration))/60)*60));end=Math.min(1440,end);let slots=Math.ceil((end-start)/30), height=slots*40;let head=`<div class="dayhead"><span>Время</span></div>`+dates.map(k=>`<div role="button" tabindex="0" class="dayhead ${k===today()?'today':''}" data-act="openday" data-date="${k}"><span>${short[dow(k)]}</span><strong>${parse(k).getDate()}</strong></div>`).join('');let timecol=`<div class="times" style="height:${height}px">${Array.from({length:slots},(_,i)=>`<span class="time" style="top:${i*40+5}px">${hm(start+i*30)}</span>`).join('')}</div>`;let cols=dates.map(k=>{let ls=sortLessons(a.filter(l=>l.date===k));let lanes=[];let assigned=ls.map(l=>{let st=mins(l.time),en=st+Number(l.duration),idx=lanes.findIndex(x=>x<=st);if(idx<0)idx=lanes.length;lanes[idx]=en;return [l,idx]});let n=Math.max(1,lanes.length);return `<div data-dropdate="${k}" data-start="${start}" class="daycol ${k===today()?'today':''}" style="height:${height}px">${Array.from({length:slots},(_,i)=>`<button class="slot" style="top:${i*40}px" data-act="newlesson" data-date="${k}" data-time="${hm(start+i*30)}" aria-label="Добавить занятие ${k} ${hm(start+i*30)}">＋</button>`).join('')}${assigned.map(([l,idx])=>`<button draggable="${movable(l)}" class="event ${l.type==='firm'?'firm':''} ${l.status}" style="top:${(mins(l.time)-start)*40/30+2}px;height:${Math.max(17,Number(l.duration)*40/30-4)}px;left:calc(${idx/n*100}% + 3px);right:calc(${(n-idx-1)/n*100}% + 3px)" data-act="lesson" data-id="${esc(l.id)}" data-lesson-preview><b>${l.status==='done'?'✓ ':''}${esc(nameOf(l))}</b><span>${esc(l.time)}–${endTime(l.time,l.duration)} ${l.paid?' · ₽':''}</span></button>`).join('')}</div>`}).join('');return `<div class="cal-scroll"><div class="weekgrid ${mode==='day'?'one':''}">${head}${timecol}${cols}</div></div>`}
+function monthCal(){let first=focus.slice(0,7)+'-01', start=monday(first), d=parse(first);let last=dateKey(new Date(d.getFullYear(),d.getMonth()+1,0,12)), count=Math.ceil((dow(first)+parse(last).getDate())/7)*7;return `<div class="cal-scroll"><div class="monthgrid">${short.map(s=>`<div class="monthlabel">${s}</div>`).join('')}${Array.from({length:count},(_,i)=>{let k=plus(start,i),ls=sortLessons(db.lessons.filter(l=>l.date===k));return `<div data-dropdate="${k}" class="monthcell ${sameMonth(k,focus)?'':'out'} ${k===today()?'today':''}" data-act="openday" data-date="${k}"><div class="monthnum">${parse(k).getDate()}</div>${ls.slice(0,4).map(l=>`<button draggable="${movable(l)}" data-lesson-preview class="monthitem ${l.type==='firm'?'firm':''} ${l.status}" data-act="lesson" data-id="${esc(l.id)}">${esc(l.time)} ${esc(nameOf(l))}</button>`).join('')}${ls.length>4?`<span class="note">ещё ${ls.length-4}</span>`:''}</div>`}).join('')}</div></div>`}
 function studentCards(){return `<div class="sectiontitle"><input class="search" id="search" placeholder="Поиск ученика…" aria-label="Поиск ученика">${btn('+ Новый ученик','newstudent','primary')}</div><div class="studentgrid" id="studentgrid">${db.students.length?db.students.map(s=>`<button class="studentcard" data-act="student" data-id="${esc(s.id)}" data-search="${esc((s.name+' '+s.parent).toLowerCase())}"><div class="row"><div class="avatar ${s.type}">${esc(s.name.slice(0,1).toUpperCase())}</div><div style="flex:1;min-width:0"><h3>${esc(s.name)}</h3><span class="pill ${s.type}">${typeName(s.type)}</span>${s.active===false?' <span class="pill">Архив</span>':''}</div></div><div class="studentmeta"><span>Стоимость: <b>${money(s.price)}</b> · ${s.duration} мин</span><span class="muted">${esc(s.goals||'Цели пока не указаны')}</span></div><div class="schedulechips">${slotsFor(s,today()).map(t=>`<span>${short[t.day]} ${esc(t.time)}</span>`).join('')||'<span>Нет постоянных занятий</span>'}</div><div class="note" style="margin-top:13px">Открыть карточку →</div></button>`).join(''):'<div class="empty">Добавьте первого ученика, чтобы настроить его расписание.</div>'}</div>`}
 function templateView(){return `<section class="panel"><div class="sectiontitle"><div><h2>Постоянные занятия</h2><p class="sub">Дни и время редактируются в личной карточке ученика.</p></div>${btn('Перейти в расписание','nav','primary','data-page="calendar"')}</div><div class="templategrid">${days.map((d,i)=>{let a=db.students.filter(s=>s.active!==false).flatMap(s=>slotsFor(s,today()).filter(t=>t.day===i).map(t=>({s,t}))).sort((a,b)=>a.t.time.localeCompare(b.t.time));return `<div class="panel templatecard" style="box-shadow:none"><h3>${d}</h3><div class="note">${a.length} занятий</div>${a.map(({s,t})=>`<button class="listlesson" data-act="student" data-id="${esc(s.id)}"><span class="clock">${esc(t.time)}</span><span class="dot ${s.type==='firm'?'firmdot':'privdot'}"></span><span class="info"><b>${esc(s.name)}</b><small>${t.duration} мин · ${money(s.price)}</small></span></button>`).join('')||'<p class="muted">Свободный день</p>'}</div>`}).join('')}</div></section>`}
 const financeFilters = {from: '', to: '', studentId: '', category: ''};
@@ -222,8 +232,8 @@ function earnedThrough(pass, used) {
   return Math.round(cents(pass.total) * (used / pass.count));
 }
 
-function render(){updateSave();$('#nav').innerHTML=sections.map(([p,i,t])=>`<button class="${page===p?'active':''}" data-act="nav" data-page="${p}" title="${t}"><span class="ico">${i}</span><span>${t}</span></button>`).join('');let html='';if(page==='dashboard')html=header('Рабочий стол','Ваше расписание, ученики и итоги в одном месте.',btn('+ Новый ученик','newstudent','primary'))+banner()+statcards()+`<div class="dashboard-grid">${calendar()}<div class="stack">${todayPanel()}${renewalPanel()}${birthdayPanel()}${quickPanel()}</div></div>`;if(page==='calendar')html=header('Моё расписание','Планируйте занятия и открывайте историю каждого урока.',btn('+ Занятие','newlesson','primary'))+banner()+calendar();if(page==='students')html=header('Мои ученики','Личные карточки, постоянное расписание и история работы.')+banner()+studentCards();if(page==='template')html=header('Шаблон недели','Настройте один раз, переносите в календарь в один клик.')+banner()+templateView();if(page==='payments')html=header('Оплата и итоги','Простой учёт проведённых занятий и отметок об оплате.')+banner()+payments();if(page==='subscriptions')html=header('Абонементы','Действующие абонементы и история оплаты.')+banner()+subscriptionPage();$('#main').innerHTML=html}
-function showModal(title,body,footer=''){let o=$('#overlay');o.className='modalback';o.innerHTML=`<section class="modal" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="modalheader"><h2>${esc(title)}</h2>${btn('×','close','outline iconbtn','aria-label="Закрыть"')}</div>${body}${footer?`<div class="modalfooter">${footer}</div>`:''}</section>`;o.querySelector('.modal').scrollTop=0}
+function render(){hideLessonPreview();updateSave();$('#nav').innerHTML=sections.map(([p,i,t])=>`<button class="${page===p?'active':''}" data-act="nav" data-page="${p}" title="${t}"><span class="ico">${i}</span><span>${t}</span></button>`).join('');let html='';if(page==='dashboard')html=header('Рабочий стол','Ваше расписание, ученики и итоги в одном месте.',btn('+ Новый ученик','newstudent','primary'))+banner()+statcards()+`<div class="dashboard-grid">${calendar()}<div class="stack">${todayPanel()}${renewalPanel()}${birthdayPanel()}${quickPanel()}</div></div>`;if(page==='calendar')html=header('Моё расписание','Планируйте занятия и открывайте историю каждого урока.',btn('+ Занятие','newlesson','primary'))+banner()+calendar();if(page==='students')html=header('Мои ученики','Личные карточки, постоянное расписание и история работы.')+banner()+studentCards();if(page==='template')html=header('Шаблон недели','Настройте один раз, переносите в календарь в один клик.')+banner()+templateView();if(page==='payments')html=header('Оплата и итоги','Простой учёт проведённых занятий и отметок об оплате.')+banner()+payments();if(page==='subscriptions')html=header('Абонементы','Действующие абонементы и история оплаты.')+banner()+subscriptionPage();$('#main').innerHTML=html}
+function showModal(title,body,footer=''){hideLessonPreview();let o=$('#overlay');o.className='modalback';o.innerHTML=`<section class="modal" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="modalheader"><h2>${esc(title)}</h2>${btn('×','close','outline iconbtn','aria-label="Закрыть"')}</div>${body}${footer?`<div class="modalfooter">${footer}</div>`:''}</section>`;o.querySelector('.modal').scrollTop=0}
 function closeModal(){let o=$('#overlay');o.className='hidden';o.innerHTML='';modalContext=null}
 function field(label,name,value='',type='text',extra='',full=false){return `<div class="field ${full?'full':''}"><label for="f-${name}">${label}</label><input id="f-${name}" name="${name}" type="${type}" value="${esc(value)}" ${extra}></div>`}
 function area(label,name,value='',placeholder=''){return `<div class="field full"><label for="f-${name}">${label}</label><textarea id="f-${name}" name="${name}" placeholder="${esc(placeholder)}">${esc(value)}</textarea></div>`}
@@ -882,6 +892,94 @@ document.addEventListener('change', event => {
     updateLessonBilling();
   }
 });
+
+const lessonPreview = $('#lesson-preview');
+const previewTarget = '[data-lesson-preview]';
+let previewAnchor = null;
+
+function hideLessonPreview() {
+  if (!previewAnchor) return;
+  previewAnchor.removeAttribute('aria-describedby');
+  previewAnchor = null;
+  lessonPreview.hidden = true;
+}
+
+function positionLessonPreview(anchor) {
+  const box = anchor.getBoundingClientRect();
+  const viewport = document.documentElement;
+  const gap = 10;
+  const width = lessonPreview.offsetWidth;
+  const height = lessonPreview.offsetHeight;
+  const rightLimit = viewport.clientWidth - width - gap;
+  const bottomLimit = viewport.clientHeight - height - gap;
+  const clamp = (value, limit) => Math.max(gap, Math.min(value, limit));
+
+  let left = clamp(box.left, rightLimit);
+  let top = box.bottom + gap;
+  if (top > bottomLimit) {
+    top = box.top - height - gap;
+    if (top < gap) {
+      top = clamp(box.top, bottomLimit);
+      if (box.right + gap <= rightLimit) left = box.right + gap;
+      else if (box.left - width - gap >= gap) left = box.left - width - gap;
+    }
+  }
+  lessonPreview.style.left = left + 'px';
+  lessonPreview.style.top = top + 'px';
+}
+
+function showLessonPreview(anchor) {
+  if (previewAnchor === anchor || modalContext || dragged) return;
+  const lesson = db.lessons.find(item => item.id === anchor.dataset.id);
+  if (!lesson) return;
+  hideLessonPreview();
+
+  const topic = String(lesson.topic ?? '').trim();
+  const notes = String(lesson.notes ?? '').trim();
+  const homework = String(lesson.homework ?? '').trim();
+  lessonPreview.innerHTML =
+    (topic ? `<strong class="lesson-preview-topic">${esc(topic)}</strong>` : '') +
+    (notes ? `<div><b>Что прошли / комментарии</b><p>${esc(notes)}</p></div>` : '') +
+    (homework ? `<div><b>Домашнее задание</b><p>${esc(homework)}</p></div>` : '') +
+    (!topic && !notes && !homework ? '<p class="muted">Тема занятия пока не указана</p>' : '');
+  previewAnchor = anchor;
+  anchor.setAttribute('aria-describedby', lessonPreview.id);
+  lessonPreview.hidden = false;
+  positionLessonPreview(anchor);
+}
+
+document.addEventListener('pointerover', event => {
+  if (event.pointerType !== 'mouse' || event.buttons) return;
+  const anchor = event.target.closest(previewTarget);
+  if (anchor) showLessonPreview(anchor);
+});
+document.addEventListener('pointerout', event => {
+  if (event.pointerType === 'mouse' && previewAnchor?.contains(event.target) &&
+      !previewAnchor.contains(event.relatedTarget)) hideLessonPreview();
+});
+document.addEventListener('focusin', event => {
+  if (event.target.matches(`${previewTarget}:focus-visible`)) showLessonPreview(event.target);
+});
+document.addEventListener('focusout', event => {
+  if (event.target === previewAnchor) hideLessonPreview();
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') hideLessonPreview();
+});
+document.addEventListener('pointerdown', hideLessonPreview);
+document.addEventListener('dragstart', hideLessonPreview);
+document.addEventListener('scroll', () => {
+  if (!previewAnchor) return;
+  const box = previewAnchor.getBoundingClientRect();
+  if (box.bottom <= 0 || box.top >= document.documentElement.clientHeight ||
+      !previewAnchor.matches(':hover, :focus-visible')) {
+    hideLessonPreview();
+    return;
+  }
+  positionLessonPreview(previewAnchor);
+}, true);
+window.addEventListener('resize', hideLessonPreview);
+window.addEventListener('blur', hideLessonPreview);
 
 render();
 </script></body></html>
