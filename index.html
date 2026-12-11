@@ -23,6 +23,26 @@
 .lesson-preview b{color:var(--purple)}
 .lesson-preview p{margin:0;white-space:pre-wrap}
 .lesson-preview b+p{margin-top:3px}
+
+.studentgrid{grid-auto-rows:1fr}
+.studentcard{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
+.studentcard>.row,.studentcard>.studentmeta,.studentcard>.schedulechips{width:100%}
+.studentcard>.schedulechips{margin-bottom:13px}
+.student-progress{--progress-color:#53617b;--progress-bg:#f0f3f8;align-self:stretch;margin-top:auto;
+  min-height:108px;padding:10px 12px;border-radius:12px;background:var(--progress-bg);color:var(--progress-color)}
+.student-progress.current{--progress-color:#246247;--progress-bg:#e0f2e9}
+.student-progress.low{--progress-color:#8a491a;--progress-bg:#fcebdc}
+.student-progress.exhausted{--progress-color:#983c4d;--progress-bg:#fbe9ed}
+.student-progress.individual{--progress-color:#5e479e;--progress-bg:#eee9fc}
+.student-progress-label{font-size:12px;font-weight:650}
+.student-progress-value{font-size:25px;line-height:1.13;font-weight:750;margin:3px 0}
+.student-progress-value small{font-size:15px}
+.student-progress progress{display:block;width:100%;height:7px;appearance:none;border:0;border-radius:8px;
+  overflow:hidden;background:#ffffffa8;color:var(--progress-color)}
+.student-progress progress::-webkit-progress-bar{background:#ffffffa8}
+.student-progress progress::-webkit-progress-value{background:var(--progress-color)}
+.student-progress progress::-moz-progress-bar{background:var(--progress-color)}
+.student-progress-summary{font-size:13px;font-weight:650;margin-top:5px}
 </style></head><body><div class="app"><aside class="sidebar"><div class="brand"><div class="logo">✳</div><div><strong>Мой кабинет<br>логопеда</strong><small>Личное пространство</small></div></div><nav class="nav" id="nav"></nav><div class="sidebottom"><button data-act="backup"><span class="ico">⇩</span> <span>Резервная копия</span></button><button data-act="restore"><span class="ico">⇧</span> <span>Восстановить данные</span></button><input id="file" type="file" accept=".json,application/json" class="hidden"><div class="save" id="saveinfo">● Локальное сохранение</div></div></aside><main class="main" id="main"></main></div><div id="overlay" class="hidden"></div><div id="toast" class="toast hidden" role="status"></div>
 <div id="lesson-preview" class="lesson-preview" role="tooltip" hidden></div><script>
 'use strict';
@@ -49,7 +69,44 @@ function periodLabel(){if(mode==='month')return fmt(focus,{month:'long',year:'nu
 function calendar(){let w=monday(focus);return `<section class="panel"><div class="sectiontitle"><div><h2>Расписание</h2><p class="sub">Нажмите на занятие для записи или перетащите его мышкой на другое время</p></div>${btn('+ Занятие','newlesson','primary small')}</div><div class="calbar"><div class="row">${btn('‹','prev','outline iconbtn')}<span class="period">${esc(periodLabel())}</span>${btn('›','next','outline iconbtn')}${btn('Сегодня','today','outline small')}</div><div class="seg">${[['day','День'],['week','Неделя'],['month','Месяц']].map(([m,t])=>btn(t,'mode',mode===m?'active':'',`data-mode="${m}"`)).join('')}</div></div><div class="fillbar"><span class="note">Из шаблона:</span>${short.map((d,i)=>btn(d+' ＋','fillday','',`data-date="${plus(w,i)}" title="Добавить занятия: ${fmt(plus(w,i))}"`)).join('')}${btn('Вся неделя ＋','fillweek','fillall')}<span class="note">${fmt(w,{day:'numeric',month:'short'})} – ${fmt(plus(w,6),{day:'numeric',month:'short'})}</span></div>${mode==='month'?monthCal():weekCal()}<div class="row spread"><div class="legend"><span><i class="dot privdot"></i>Частные</span><span><i class="dot firmdot"></i>Фирма</span><span>✓ проведено · ₽ оплачено</span></div>${mode!=='month'?btn(fullHours?'Показать рабочие часы':'Показать весь день','hours','small outline'):''}</div></section>`}
 function weekCal(){let dates=mode==='day'?[focus]:Array.from({length:7},(_,i)=>plus(monday(focus),i));let a=db.lessons.filter(l=>dates.includes(l.date));let start=fullHours?0:Math.min(15*60,...a.map(l=>Math.floor(mins(l.time)/60)*60)), end=fullHours?1440:Math.max(21*60,...a.map(l=>Math.ceil((mins(l.time)+Number(l.duration))/60)*60));end=Math.min(1440,end);let slots=Math.ceil((end-start)/30), height=slots*40;let head=`<div class="dayhead"><span>Время</span></div>`+dates.map(k=>`<div role="button" tabindex="0" class="dayhead ${k===today()?'today':''}" data-act="openday" data-date="${k}"><span>${short[dow(k)]}</span><strong>${parse(k).getDate()}</strong></div>`).join('');let timecol=`<div class="times" style="height:${height}px">${Array.from({length:slots},(_,i)=>`<span class="time" style="top:${i*40+5}px">${hm(start+i*30)}</span>`).join('')}</div>`;let cols=dates.map(k=>{let ls=sortLessons(a.filter(l=>l.date===k));let lanes=[];let assigned=ls.map(l=>{let st=mins(l.time),en=st+Number(l.duration),idx=lanes.findIndex(x=>x<=st);if(idx<0)idx=lanes.length;lanes[idx]=en;return [l,idx]});let n=Math.max(1,lanes.length);return `<div data-dropdate="${k}" data-start="${start}" class="daycol ${k===today()?'today':''}" style="height:${height}px">${Array.from({length:slots},(_,i)=>`<button class="slot" style="top:${i*40}px" data-act="newlesson" data-date="${k}" data-time="${hm(start+i*30)}" aria-label="Добавить занятие ${k} ${hm(start+i*30)}">＋</button>`).join('')}${assigned.map(([l,idx])=>`<button draggable="${movable(l)}" class="event ${l.type==='firm'?'firm':''} ${l.status}" style="top:${(mins(l.time)-start)*40/30+2}px;height:${Math.max(17,Number(l.duration)*40/30-4)}px;left:calc(${idx/n*100}% + 3px);right:calc(${(n-idx-1)/n*100}% + 3px)" data-act="lesson" data-id="${esc(l.id)}" data-lesson-preview><b>${l.status==='done'?'✓ ':''}${esc(nameOf(l))}</b><span>${esc(l.time)}–${endTime(l.time,l.duration)} ${l.paid?' · ₽':''}</span></button>`).join('')}</div>`}).join('');return `<div class="cal-scroll"><div class="weekgrid ${mode==='day'?'one':''}">${head}${timecol}${cols}</div></div>`}
 function monthCal(){let first=focus.slice(0,7)+'-01', start=monday(first), d=parse(first);let last=dateKey(new Date(d.getFullYear(),d.getMonth()+1,0,12)), count=Math.ceil((dow(first)+parse(last).getDate())/7)*7;return `<div class="cal-scroll"><div class="monthgrid">${short.map(s=>`<div class="monthlabel">${s}</div>`).join('')}${Array.from({length:count},(_,i)=>{let k=plus(start,i),ls=sortLessons(db.lessons.filter(l=>l.date===k));return `<div data-dropdate="${k}" class="monthcell ${sameMonth(k,focus)?'':'out'} ${k===today()?'today':''}" data-act="openday" data-date="${k}"><div class="monthnum">${parse(k).getDate()}</div>${ls.slice(0,4).map(l=>`<button draggable="${movable(l)}" data-lesson-preview class="monthitem ${l.type==='firm'?'firm':''} ${l.status}" data-act="lesson" data-id="${esc(l.id)}">${esc(l.time)} ${esc(nameOf(l))}</button>`).join('')}${ls.length>4?`<span class="note">ещё ${ls.length-4}</span>`:''}</div>`}).join('')}</div></div>`}
-function studentCards(){return `<div class="sectiontitle"><input class="search" id="search" placeholder="Поиск ученика…" aria-label="Поиск ученика">${btn('+ Новый ученик','newstudent','primary')}</div><div class="studentgrid" id="studentgrid">${db.students.length?db.students.map(s=>`<button class="studentcard" data-act="student" data-id="${esc(s.id)}" data-search="${esc((s.name+' '+s.parent).toLowerCase())}"><div class="row"><div class="avatar ${s.type}">${esc(s.name.slice(0,1).toUpperCase())}</div><div style="flex:1;min-width:0"><h3>${esc(s.name)}</h3><span class="pill ${s.type}">${typeName(s.type)}</span>${s.active===false?' <span class="pill">Архив</span>':''}</div></div><div class="studentmeta"><span>Стоимость: <b>${money(s.price)}</b> · ${s.duration} мин</span><span class="muted">${esc(s.goals||'Цели пока не указаны')}</span></div><div class="schedulechips">${slotsFor(s,today()).map(t=>`<span>${short[t.day]} ${esc(t.time)}</span>`).join('')||'<span>Нет постоянных занятий</span>'}</div><div class="note" style="margin-top:13px">Открыть карточку →</div></button>`).join(''):'<div class="empty">Добавьте первого ученика, чтобы настроить его расписание.</div>'}</div>`}
+function studentProgressBlock({tone, label, completed, total, summary}) {
+  const scaleLabel = tone === 'individual' ? 'Проведено занятий за месяц' : 'Отработано занятий по абонементу';
+  return `<div class="student-progress ${tone}">
+    <div class="student-progress-label">${esc(label)}</div>
+    <div class="student-progress-value">${completed} <small>из ${total}</small></div>
+    <progress max="${Math.max(1, total)}" value="${completed}" aria-label="${scaleLabel}"
+      aria-valuetext="${completed} из ${total}">${completed} из ${total}</progress>
+    <div class="student-progress-summary">${esc(summary)}</div>
+  </div>`;
+}
+
+function studentCardProgress(s) {
+  const date = today();
+  if (billingFor(s) === 'lesson') {
+    const lessons = db.lessons.filter(lesson =>
+      lesson.studentId === s.id && sameMonth(lesson.date, date) && active(lesson)
+    );
+    const completed = lessons.filter(lesson => lesson.status === 'done').length;
+    const remaining = lessons.filter(lesson => ['planned', 'moved'].includes(lesson.status)).length;
+    return studentProgressBlock({tone: 'individual', label: 'Поурочно · ' + fmt(date, {month:'long'}),
+      completed, total: lessons.length, summary: 'Осталось провести: ' + remaining});
+  }
+
+  const passes = orderedPasses(s.id).filter(pass => pass.start <= date && pass.paidOn <= date)
+    .map(pass => ({pass, completed: usedLessons(pass).length}));
+  const current = passes.find(({pass, completed}) => completed < pass.count) ?? passes.at(-1);
+  if (!current) {
+    return `<div class="student-progress"><div class="student-progress-label">Абонемент</div>
+      <div class="student-progress-summary">Нет действующего абонемента</div></div>`;
+  }
+  const {pass, completed} = current;
+  const remaining = Math.max(0, pass.count - completed);
+  const tone = remaining === 0 ? 'exhausted' : remaining <= 2 ? 'low' : 'current';
+  return studentProgressBlock({tone, label: 'Абонемент · ' + fmt(pass.month + '-01', {month:'long', year:'numeric'}),
+    completed, total: pass.count, summary: remaining ? 'Осталось занятий: ' + remaining : 'Необходимо продлить'});
+}
+
+function studentCards(){return `<div class="sectiontitle"><input class="search" id="search" placeholder="Поиск ученика…" aria-label="Поиск ученика">${btn('+ Новый ученик','newstudent','primary')}</div><div class="studentgrid" id="studentgrid">${db.students.length?db.students.map(s=>`<button class="studentcard" data-act="student" data-id="${esc(s.id)}" data-search="${esc((s.name+' '+s.parent).toLowerCase())}"><div class="row"><div class="avatar ${s.type}">${esc(s.name.slice(0,1).toUpperCase())}</div><div style="flex:1;min-width:0"><h3>${esc(s.name)}</h3><span class="pill ${s.type}">${typeName(s.type)}</span>${s.active===false?' <span class="pill">Архив</span>':''}</div></div><div class="studentmeta"><span>Стоимость: <b>${money(s.price)}</b> · ${s.duration} мин</span><span class="muted">${esc(s.goals||'Цели пока не указаны')}</span></div><div class="schedulechips">${slotsFor(s,today()).map(t=>`<span>${short[t.day]} ${esc(t.time)}</span>`).join('')||'<span>Нет постоянных занятий</span>'}</div>${studentCardProgress(s)}<div class="note" style="margin-top:13px">Открыть карточку →</div></button>`).join(''):'<div class="empty">Добавьте первого ученика, чтобы настроить его расписание.</div>'}</div>`}
 function templateView(){return `<section class="panel"><div class="sectiontitle"><div><h2>Постоянные занятия</h2><p class="sub">Дни и время редактируются в личной карточке ученика.</p></div>${btn('Перейти в расписание','nav','primary','data-page="calendar"')}</div><div class="templategrid">${days.map((d,i)=>{let a=db.students.filter(s=>s.active!==false).flatMap(s=>slotsFor(s,today()).filter(t=>t.day===i).map(t=>({s,t}))).sort((a,b)=>a.t.time.localeCompare(b.t.time));return `<div class="panel templatecard" style="box-shadow:none"><h3>${d}</h3><div class="note">${a.length} занятий</div>${a.map(({s,t})=>`<button class="listlesson" data-act="student" data-id="${esc(s.id)}"><span class="clock">${esc(t.time)}</span><span class="dot ${s.type==='firm'?'firmdot':'privdot'}"></span><span class="info"><b>${esc(s.name)}</b><small>${t.duration} мин · ${money(s.price)}</small></span></button>`).join('')||'<p class="muted">Свободный день</p>'}</div>`}).join('')}</div></section>`}
 const financeFilters = {from: '', to: '', studentId: '', category: ''};
 const cents = amount => Math.round(Number(amount) * 100);
