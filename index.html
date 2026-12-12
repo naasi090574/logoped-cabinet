@@ -17,8 +17,9 @@
 .event.missed{border-left-width:3px}
 .listlesson.canceled{background:#f0f1f3;border-color:#a2a9b5;color:#6b7280}
 .listlesson.canceled .info b{text-decoration:line-through}
+.listlesson.missed,.listlesson.canceled{flex-wrap:wrap;row-gap:2px}
 .listlesson.missed .clock,.listlesson.missed small{color:inherit}
-.listlesson.missed .pill,.listlesson.canceled .pill{background:transparent;color:inherit;max-width:38%;white-space:normal}
+.listlesson.missed .pill,.listlesson.canceled .pill{background:transparent;color:inherit;flex-basis:100%;white-space:normal;padding:0;text-align:right}
 .legend .missed{padding:0 5px;border-radius:4px}
 .legend .dot.canceled{background:#a2a9b5}.event.moved,.monthitem.moved,.pill.moved{background:#e2edfa;color:#415d83}
 @media(max-width:570px){.pass-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
